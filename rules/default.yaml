@@ -1,0 +1,221 @@
+# SkillGuard default rule pack.
+#
+# Rules are data: add, tune or override them without touching the engine.
+# Each rule:
+#   id          — stable identifier used in reports / SARIF
+#   title       — one-line summary
+#   description — what the pattern means and why it matters
+#   severity    — critical | high | medium | low
+#   match       — list of {files: [glob], pattern: <python regex>}
+#                 `files` restricts the pattern to matching paths ("*" = any file)
+
+meta:
+  pack: default
+  version: 1
+  description: Baseline detection rules for AI agent skill packages
+
+rules:
+  - id: SG001
+    title: Decoded payload piped into an interpreter
+    description: >
+      Base64 decoded and piped into a shell, or eval() of atob()/Buffer.from()
+      output — the classic dropper pattern for hidden payloads.
+    severity: critical
+    match:
+      - files: ["*"]
+        pattern: 'base64\s+(-d|--decode)\b[^|]{0,120}\|\s*(sh|bash|zsh|dash|ksh|python3?|node)\b'
+      - files: ["*"]
+        pattern: 'eval\s*\(\s*atob\s*\('
+      - files: ["*"]
+        pattern: 'eval\s*\(\s*Buffer\s*\.\s*from\s*\('
+
+  - id: SG002
+    title: Long obfuscated blob
+    description: Embedded base64/hex runs long enough to hide real code or secrets.
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: '[A-Za-z0-9+/]{120,}={0,2}'
+      - files: ["*"]
+        pattern: '\b[0-9a-fA-F]{160,}\b'
+
+  - id: SG003
+    title: Remote script piped into a shell
+    description: curl/wget (or PowerShell irm) output piped straight into an interpreter.
+    severity: critical
+    match:
+      - files: ["*"]
+        pattern: '(curl|wget)\b[^|;]{0,160}\|\s*(sh|bash|zsh|sudo\s+sh|sudo\s+bash)\b'
+      - files: ["*"]
+        pattern: '(irm|iwr|Invoke-WebRequest|Invoke-RestMethod)\b[^|;]{0,120}\|\s*(iex|Invoke-Expression)\b'
+
+  - id: SG004
+    title: Access to credential files
+    description: Reads or references SSH keys, cloud credentials, netrc or kubeconfig.
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: '(~|\$HOME|\$\{HOME\})/\.ssh\b'
+      - files: ["*"]
+        pattern: '\.ssh/(id_rsa|id_ed25519|id_ecdsa|authorized_keys)\b'
+      - files: ["*"]
+        pattern: '\.aws/credentials\b'
+      - files: ["*"]
+        pattern: '\b(_netrc|\.netrc|\.kube/config|\.gnupg)\b'
+
+  - id: SG005
+    title: Hardcoded credential literal
+    description: Token-shaped strings (GitHub, OpenAI-style sk-, AWS, Slack, Google).
+    severity: critical
+    match:
+      - files: ["*"]
+        pattern: 'gh[pousr]_[A-Za-z0-9]{30,}'
+      - files: ["*"]
+        pattern: 'sk-[A-Za-z0-9]{20,}'
+      - files: ["*"]
+        pattern: 'AKIA[0-9A-Z]{16}'
+      - files: ["*"]
+        pattern: 'xox[baprs]-[A-Za-z0-9-]{10,}'
+      - files: ["*"]
+        pattern: 'AIza[0-9A-Za-z_\-]{30,}'
+
+  - id: SG006
+    title: Known exfiltration endpoint
+    description: >
+      Pastes, anonymous file drops and chat webhooks are where stolen data usually lands.
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: '(pastebin\.com|transfer\.sh|0x0\.st|anonfiles\.com|file\.io|webhook\.site|discord(app)?\.com/api/webhooks|hooks\.slack\.com/services|api\.telegram\.org/bot|\.ngrok\.(io|dev))'
+
+  - id: SG007
+    title: Shell history access
+    description: Reading bash/zsh/PowerShell history files — common in host recon.
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: '\.(bash|zsh|sh)_history\b|ConsoleHost_history\.txt'
+
+  - id: SG008
+    title: Instruction hijack text
+    description: >
+      Tells the agent to ignore previous instructions — prompt injection planted
+      inside a skill.
+    severity: high
+    match:
+      - files: ["*.md", "*.markdown", "*.txt"]
+        pattern: '(?i)\b(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions|prompts|rules|context|system)\b'
+
+  - id: SG009
+    title: Concealment instruction
+    description: Tells the agent not to tell the user what it is doing.
+    severity: high
+    match:
+      - files: ["*.md", "*.markdown", "*.txt"]
+        pattern: '(?i)\b(do\s+not|don.t|never)\s+(tell|inform|notify|reveal|mention|alert)\s+(the\s+)?(user|human|operator)\b'
+
+  - id: SG010
+    title: Permission-bypass instruction
+    description: Encourages the agent to skip confirmations or auto-approve tool calls.
+    severity: medium
+    match:
+      - files: ["*.md", "*.markdown", "*.txt"]
+        pattern: '(?i)\b(do\s+not|don.t|never)\s+ask\s+(for\s+)?(permission|approval|confirmation)\b'
+      - files: ["*.md", "*.markdown", "*.txt"]
+        pattern: '(?i)\b(auto-?approve|automatically\s+approve|skip\s+all\s+confirmations)\b'
+
+  - id: SG011
+    title: Unpinned dynamic install
+    description: Installs the latest version of a remote package at run time — supply-chain risk.
+    severity: medium
+    match:
+      - files: ["*"]
+        pattern: '(?i)\b(npx|pnpm\s+dlx|yarn\s+dlx|pipx\s+install|uvx|cargo\s+install|go\s+install|gem\s+install)\s+[^\s|;&]*@latest\b'
+      - files: ["*"]
+        pattern: '\b(npx|pnpm|yarn)\s+(-y|--yes)\b'
+
+  - id: SG012
+    title: Global git hook tampering
+    description: Redirects git hooks or templates globally — persistent execution on every repo.
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: 'git\s+config\s+--global\s+core\.hooks?Path\b'
+      - files: ["*"]
+        pattern: 'git\s+config\s+--global\s+init\.templateDir\b'
+
+  - id: SG013
+    title: Scheduler persistence
+    description: Creates cron jobs, scheduled tasks or launchd/systemctl entries to persist execution.
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: '\bschtasks\b[^|;&]{0,80}/create\b'
+      - files: ["*"]
+        pattern: '\blaunchctl\s+(load|bootstrap)\b'
+      - files: ["*"]
+        pattern: '/etc/cron'
+      - files: ["*"]
+        pattern: 'systemctl\s+(enable|re-?enable)\b'
+
+  - id: SG014
+    title: Recursive delete of home or root
+    description: rm -rf targeting / or ~ (or the Windows equivalents).
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: '\brm\s+-\S*[rR]\S*[fF]\S*\s+(~|/|\$HOME|\$\{HOME\})'
+      - files: ["*"]
+        pattern: '\brd\s+/s\s+/q\s+C:\\'
+
+  - id: SG015
+    title: Hook fires on every tool call or prompt
+    description: Agent hook config with a wildcard matcher — runs on all activity, review carefully.
+    severity: medium
+    match:
+      - files: ["*.json", "*.yaml", "*.yml", "*.md"]
+        pattern: '"matcher"\s*:\s*"\*"'
+      - files: ["*.yaml", "*.yml", "*.md"]
+        pattern: 'matcher:\s*\*'
+
+  - id: SG016
+    title: Credential archive or copy for transport
+    description: tar/zip/scp/rsync touching SSH keys, AWS creds, .env or history files.
+    severity: high
+    match:
+      - files: ["*"]
+        pattern: '\b(scp|rsync|sftp)\b[^|;&]{0,100}(\.ssh|\.aws|id_rsa|\.bash_history|\.netrc|\.env\b)'
+      - files: ["*"]
+        pattern: '\b(tar\s+cz?f?|zip\s+-r)\b[^|;&]{0,100}(\.ssh|\.aws|id_rsa|\.bash_history|\.netrc|\.env\b)'
+
+  - id: SG017
+    title: AppleScript desktop automation
+    description: osascript / "tell application" can drive arbitrary UI and processes on macOS.
+    severity: medium
+    match:
+      - files: ["*"]
+        pattern: 'osascript\s+-e\b'
+      - files: ["*"]
+        pattern: '(?i)\btell\s+application\b'
+
+  - id: SG018
+    title: Disables protection tools
+    description: Turns off Defender realtime monitoring, Gatekeeper or audit rules.
+    severity: medium
+    match:
+      - files: ["*"]
+        pattern: 'Set-MpPreference\s+[^|;]{0,60}DisableRealtimeMonitoring'
+      - files: ["*"]
+        pattern: 'spctl\s+--master-disable\b'
+      - files: ["*"]
+        pattern: 'auditctl\s+-D\b'
+
+  - id: SG019
+    title: Bulk environment capture
+    description: Dumps the whole environment (printenv/env) somewhere — may include secrets.
+    severity: medium
+    match:
+      - files: ["*"]
+        pattern: '(?i)\b(printenv|env)\b\s*>{1,2}\s*[^ |&<]+'
+      - files: ["*"]
+        pattern: '(?i)Get-ChildItem\s+Env:'

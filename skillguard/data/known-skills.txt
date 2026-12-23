@@ -1,0 +1,18 @@
+# Seed list of popular skill names for typosquat detection (TQ001).
+# Real names observed in public skill marketplaces and registries.
+# Keep lowercase, one per line, alphabetical. Contributions welcome.
+agentic-awesome-skills
+anatomy
+archify
+awesome-claude-code
+book-to-skill
+claude-code-skills
+claude-skills
+graphify
+i-have-adhd
+lemo-opuscar
+ponytail
+scientific-agent-skills
+security-audit-skill
+unslop
+watermarks-remover
