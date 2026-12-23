@@ -1,0 +1,34 @@
+name: "SkillGuard"
+description: "Static security scan for AI agent skills, plugins and MCP configs"
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  path:
+    description: "Directory to scan (defaults to the repo root)"
+    default: "."
+  rules:
+    description: "Optional path to an extra rule pack YAML"
+    default: ""
+  fail-on:
+    description: "Exit 1 when findings reach this severity or higher"
+    default: "high"
+  format:
+    description: "text | json | sarif"
+    default: "text"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install rule-pack dependency
+      shell: bash
+      run: python3 -m pip install --quiet PyYAML
+    - name: Run SkillGuard
+      shell: bash
+      env:
+        SKILLGUARD_RULES: ${{ inputs.rules }}
+        SKILLGUARD_PATH: ${{ inputs.path }}
+      run: |
+        PYTHONPATH="${{ github.action_path }}" python3 -m skillguard scan "$SKILLGUARD_PATH" \
+          --format "${{ inputs.format }}" --fail-on "${{ inputs.fail-on }}"
